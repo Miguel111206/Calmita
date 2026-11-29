@@ -90,13 +90,14 @@ h2 { font-size: 1.4rem; font-weight: 600; margin: 0; }
 .frase {
   min-height: 3em;
   margin: 8px 0 0;
-  font-size: 1.1rem;
-  line-height: 1.5;
+  font-size: 1.25rem;
+  line-height: 1.55;
   color: var(--texto);
-  opacity: 0.9;
-  transition: opacity 1.2s ease;
+  opacity: 0.95;
+  transition: opacity 1.8s ease-in-out;
 }
 .frase.oculta { opacity: 0; }
+.accion-juego.accion2 { top: calc(env(safe-area-inset-top) + 116px); }
 
 .ajustes { display: flex; flex-direction: column; gap: 12px; align-items: center; margin-top: 8px; }
 .ambientes { display: flex; gap: 8px; }
@@ -143,8 +144,8 @@ h2 { font-size: 1.4rem; font-weight: 600; margin: 0; }
 .frase-juego {
   position: fixed; z-index: 5; left: 24px; right: 24px;
   bottom: calc(env(safe-area-inset-bottom) + 20px);
-  font-size: 1rem; pointer-events: none; margin: 0;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  font-size: 1.15rem; pointer-events: none; margin: 0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 14px rgba(0, 0, 0, 0.45);
 }
 
 /* La arena es clara: texto oscuro para que se lea */
@@ -237,6 +238,7 @@ body[data-ambiente="bosque"] .fase { color: #17331f; }
 .estado { min-height: 1.5em; margin: 0; color: var(--texto); }
 
 @media (prefers-reduced-motion: reduce) {
+  .frase { transition: none; }
   .pantalla.activa, .hoja-contenido { animation: none; }
   .circulo, .halo { transition-duration: 0s !important; }
   .respiracion.dentro .circulo, .respiracion.dentro .halo { transform: none; opacity: 1; }

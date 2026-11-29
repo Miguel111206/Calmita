@@ -2,33 +2,74 @@
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
 
-  const FRASES = [
-    "No tienes que hacer nada más que respirar.",
-    "Esto es temporal. Va a pasar.",
-    "Estás a salvo en este momento.",
-    "Puedes ir a tu ritmo.",
-    "No hay prisa.",
-    "Cada exhalación suelta un poco de tensión.",
-    "No tienes que responder nada.",
-    "Lo que sientes es real, y también pasa.",
-    "Un respiro a la vez.",
-    "Puedes parar cuando quieras.",
-  ];
-
   // ---------- Almacenamiento seguro ----------
   const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
   const leer = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 
   // ---------- Frases ----------
-  let idxFrase = Math.floor(Math.random() * FRASES.length);
-  const siguienteFrase = () => (FRASES[idxFrase = (idxFrase + 1) % FRASES.length]);
+  // Bolsa barajada por contexto: no se repite ninguna hasta haber mostrado todas.
+  const BANCO = window.FRASES_BANCO || {};
+  const JUEGOS_FRASES = ["burbujas", "estanque", "arena", "estrellas"];
+  const bolsas = {};   // contexto -> { resto: [], ultima: "" }
 
-  function cambiarFrase(el) {
-    el.classList.add("oculta");
-    setTimeout(() => { el.textContent = siguienteFrase(); el.classList.remove("oculta"); }, 1200);
+  function frasesDe(ctx) {
+    if (JUEGOS_FRASES.includes(ctx))
+      return (BANCO.juegos_general || []).concat(BANCO["juegos_" + ctx] || []);
+    return BANCO[ctx] || [];
   }
 
-  $("#frase-inicio").textContent = FRASES[idxFrase];
+  function barajar(a) {                      // Fisher-Yates
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function siguienteFrase(ctx) {
+    const todas = frasesDe(ctx);
+    if (!todas.length) return "";
+    const b = bolsas[ctx] || (bolsas[ctx] = { resto: [], ultima: "" });
+    if (!b.resto.length) {
+      b.resto = barajar(todas.slice());
+      // al rellenar, la primera no puede ser la última que se mostró
+      if (b.resto.length > 1 && b.resto[0] === b.ultima) {
+        const k = 1 + Math.floor(Math.random() * (b.resto.length - 1));
+        [b.resto[0], b.resto[k]] = [b.resto[k], b.resto[0]];
+      }
+    }
+    b.ultima = b.resto.shift();
+    return b.ultima;
+  }
+
+  const sinMovimiento = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const FADE_MS = 1800, PAUSA_MS = 600;     // desvanecido lento y una pausa en blanco
+
+  // Cambia la frase de un elemento con fundido suave (o directo si se piden menos movimientos)
+  function cambiarFrase(el, ctx) {
+    clearTimeout(el._t);
+    if (sinMovimiento()) { el.textContent = siguienteFrase(ctx); el.classList.remove("oculta"); return; }
+    el.classList.add("oculta");
+    el._t = setTimeout(() => {
+      el.textContent = siguienteFrase(ctx);
+      el.classList.remove("oculta");
+    }, FADE_MS + PAUSA_MS);
+  }
+
+  // Muestra una frase ya, sin fundido de salida (al entrar a una pantalla)
+  function ponerFrase(el, ctx) {
+    clearTimeout(el._t);
+    el.textContent = siguienteFrase(ctx);
+    el.classList.remove("oculta");
+  }
+
+  // Inicio: frase nueva al volver y rotación cada ~20 s mientras se ve la pantalla
+  const fraseInicio = $("#frase-inicio");
+  ponerFrase(fraseInicio, "inicio");
+  setInterval(() => {
+    if (!document.hidden && $("#pantalla-inicio").classList.contains("activa"))
+      cambiarFrase(fraseInicio, "inicio");
+  }, 20000);
 
   // ---------- Ambiente ----------
   function setAmbiente(nombre, { persistir = true } = {}) {
@@ -190,7 +231,8 @@
 
   // Lo que necesitan los juegos
   window.CALMA = {
-    mostrar, pop, cambiarFrase, siguienteFrase, duck,
+    mostrar, pop, cambiarFrase, ponerFrase, siguienteFrase, duck,
+    frasesInicio: () => ponerFrase(fraseInicio, "inicio"),
     contexto: () => ctx,
     sfxActivo: () => sfxActivo,
     // Al abrir un juego (dentro del toque): crea/reanuda el audio compartido
@@ -223,17 +265,18 @@
     mostrar("pantalla-respirar");
     respirando = true;
     const f = $("#frase-respirar");
-    f.textContent = siguienteFrase();
-    f.classList.remove("oculta");
+    ponerFrase(f, "respirar");
     clearTimeout(temporizador);
     setTimeout(ciclo, 600);
-    fraseTimer = setInterval(() => cambiarFrase(f), 30000);
+    clearInterval(fraseTimer);
+    fraseTimer = setInterval(() => cambiarFrase(f, "respirar"), 15000);
   }
 
   function pararRespiracion() {
     respirando = false;
     clearTimeout(temporizador); clearInterval(fraseTimer);
     resp.classList.remove("dentro", "fuera");
+    ponerFrase(fraseInicio, "inicio");
     mostrar("pantalla-inicio");
   }
 

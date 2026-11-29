@@ -6,6 +6,7 @@
   const canvas = $("#lienzo");
   const g = canvas.getContext("2d");
   const botonAccion = $("#btn-juego-accion");
+  const botonAccion2 = $("#btn-juego-accion2");
   const fraseEl = $("#frase-juego");
 
   let w = 0, h = 0, actual = null, raf = 0, ultimo = 0, fraseTimer = null;
@@ -21,8 +22,8 @@
 
   // ================= BURBUJAS =================
   const burbujas = {
-    lista: [], reventadas: [], t: 0,
-    iniciar() { this.lista = []; this.reventadas = []; for (let i = 0; i < 11; i++) this.nueva(true); },
+    lista: [], reventadas: [], mini: [], t: 0,
+    iniciar() { this.lista = []; this.reventadas = []; this.mini = []; for (let i = 0; i < 11; i++) this.nueva(true); },
     nueva(inicial) {
       const r = rnd(26, 62);
       this.lista.push({
@@ -36,6 +37,7 @@
       for (const b of this.lista) { b.y -= b.v * dt; b.x += Math.sin(this.t * 0.8 + b.fase) * b.amp * dt; }
       this.lista = this.lista.filter((b) => b.y > -b.r - 10);
       while (this.lista.length < 11) this.nueva(false);
+      if (this.lista.length > 24) this.lista.splice(0, this.lista.length - 24);
 
       const tinte = C.color("--circulo") || "#d6f1f0";
       for (const b of this.lista) {
@@ -47,6 +49,17 @@
         g.lineWidth = 2; g.strokeStyle = "rgba(255,255,255,0.5)"; g.stroke();
         g.beginPath(); g.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.14, 0, 6.283);
         g.fillStyle = "rgba(255,255,255,0.7)"; g.fill();
+        // reflejo de colores suaves, como el jabón
+        g.beginPath(); g.arc(b.x, b.y, b.r * 0.8, 0.4 + b.fase, 1.5 + b.fase);
+        g.strokeStyle = `hsla(${(b.fase * 57 + this.t * 20) % 360},70%,80%,0.35)`; g.lineWidth = 3; g.stroke();
+      }
+      // burbujitas que quedan flotando al reventar
+      this.mini = this.mini.filter((m) => (m.t += dt) < m.vida);
+      for (const m of this.mini) {
+        m.x += Math.sin(this.t * 1.5 + m.f) * 10 * dt; m.y -= m.v * dt;
+        const k = m.t / m.vida;
+        g.beginPath(); g.arc(m.x, m.y, m.r, 0, 6.283);
+        g.strokeStyle = `rgba(255,255,255,${0.55 * (1 - k)})`; g.lineWidth = 1.5; g.stroke();
       }
       this.reventadas = this.reventadas.filter((p) => (p.t += dt) < 0.7);
       for (const p of this.reventadas) {
@@ -61,6 +74,7 @@
       }
     },
     tocar(x, y) {
+      let alguna = false;
       for (let i = this.lista.length - 1; i >= 0; i--) {
         const b = this.lista[i];
         if (Math.hypot(b.x - x, b.y - y) < b.r + 8) {
@@ -69,19 +83,34 @@
             x: b.x, y: b.y, r: b.r, t: 0,
             gotas: Array.from({ length: 8 }, (_, n) => ({ dx: Math.cos(n * 0.785), dy: Math.sin(n * 0.785) })),
           });
+          for (let n = 0; n < 4; n++)
+            this.mini.push({ x: b.x + rnd(-b.r, b.r) * 0.6, y: b.y + rnd(-b.r, b.r) * 0.6, r: rnd(3, 7), v: rnd(20, 40), f: rnd(0, 6.28), t: 0, vida: rnd(2.5, 4) });
           S.burbuja((62 - b.r) / 36);
+          alguna = true;
         }
       }
+      return alguna;
     },
-    abajo(x, y) { this.tocar(x, y); },
+    soplar(x, y) {                                 // tocar un espacio vacío hace nacer una burbuja
+      const r = rnd(24, 50);
+      this.lista.push({ x, y, r, v: rnd(14, 28), fase: rnd(0, 6.28), amp: rnd(8, 16) });
+      S.burbuja((62 - r) / 36);
+    },
+    abajo(x, y) { if (!this.tocar(x, y)) this.soplar(x, y); },
     mover(x, y, presionado) { if (presionado) this.tocar(x, y); },
   };
 
   // ================= ESTANQUE =================
   const estanque = {
-    ondas: [], luciernagas: [], t: 0, ultimaOnda: 0, foco: null, focoT: 0, auto: 0,
+    ondas: [], luciernagas: [], nenufares: [], peces: [], t: 0, ultimaOnda: 0, foco: null, focoT: 0, auto: 0,
     iniciar() {
       this.ondas = []; this.t = 0; this.auto = 2;
+      this.nenufares = Array.from({ length: 5 }, () => ({
+        x: rnd(50, w - 50), y: rnd(140, h - 140), r: rnd(20, 32), a: rnd(0, 6.28), mece: 0,
+      }));
+      this.peces = Array.from({ length: 3 }, () => ({
+        x: rnd(0, w), y: rnd(0, h), a: rnd(0, 6.28), v: rnd(18, 30), c: rnd(0, 1),
+      }));
       this.luciernagas = Array.from({ length: 9 }, () => ({
         x: rnd(0, w), y: rnd(0, h), a: rnd(0, 6.28), v: rnd(14, 30), f: rnd(0, 6.28),
       }));
@@ -102,6 +131,43 @@
           g.strokeStyle = `rgba(255,255,255,${0.5 * (1 - k) * (1 - i * 0.25)})`;
           g.lineWidth = 2 - i * 0.4; g.stroke();
         }
+      }
+
+      // nenúfares: se mecen un poco cuando pasa una onda
+      for (const n of this.nenufares) {
+        for (const o of this.ondas) {
+          const d = Math.hypot(o.x - n.x, o.y - n.y);
+          if (Math.abs(d - o.t * 80) < 12) n.mece = Math.min(1, n.mece + dt * 3);
+        }
+        n.mece = Math.max(0, n.mece - dt * 0.6);
+        const bal = Math.sin(this.t * 2 + n.a) * 0.12 * n.mece;
+        g.save(); g.translate(n.x, n.y + Math.sin(this.t * 0.7 + n.a) * 2); g.rotate(n.a + bal);
+        g.beginPath(); g.arc(0, 0, n.r, 0.35, 6.283 - 0.35); g.lineTo(0, 0); g.closePath();
+        g.fillStyle = "rgba(120,190,150,0.45)"; g.fill();
+        g.strokeStyle = "rgba(220,255,235,0.35)"; g.lineWidth = 1.2; g.stroke();
+        g.restore();
+      }
+      // peces: nadan lento, curioseando hacia el toque
+      for (const p of this.peces) {
+        p.a += rnd(-1, 1) * dt * 0.9;
+        if (this.foco && this.focoT > 0) {
+          const dx = this.foco.x - p.x, dy = this.foco.y - p.y;
+          if (Math.hypot(dx, dy) > 70) {
+            let da = Math.atan2(dy, dx) - p.a; da = Math.atan2(Math.sin(da), Math.cos(da));
+            p.a += da * dt * 1.2;
+          }
+        }
+        p.x += Math.cos(p.a) * p.v * dt; p.y += Math.sin(p.a) * p.v * dt;
+        if (p.x < 20 || p.x > w - 20 || p.y < 20 || p.y > h - 20) {
+          p.a = Math.atan2(h / 2 - p.y, w / 2 - p.x);
+          p.x = Math.min(Math.max(p.x, 20), w - 20); p.y = Math.min(Math.max(p.y, 20), h - 20);
+        }
+        const cola = Math.sin(this.t * 3 + p.c * 6) * 0.35;
+        g.save(); g.translate(p.x, p.y); g.rotate(p.a);
+        g.fillStyle = p.c > 0.5 ? "rgba(255,200,160,0.5)" : "rgba(255,255,255,0.4)";
+        g.beginPath(); g.ellipse(0, 0, 14, 5, 0, 0, 6.283); g.fill();
+        g.beginPath(); g.moveTo(-12, 0); g.lineTo(-22, -6 + 8 * cola); g.lineTo(-22, 6 + 8 * cola); g.closePath(); g.fill();
+        g.restore();
       }
 
       this.focoT -= dt;
@@ -137,6 +203,9 @@
   const arena = {
     ultimo: null, alisando: 0, limpia: false, tUlt: 0, vel: 0,
     accion: "Alisar",
+    surcos: 3, toqueIni: null,
+    get accion2() { return "Surcos: " + this.surcos; },
+    alAccion2() { this.surcos = this.surcos === 3 ? 1 : this.surcos === 1 ? 5 : 3; },
     pintarFondo(alfa = 1) {
       g.globalAlpha = alfa;
       g.fillStyle = ARENAS[C.ambiente()] || ARENAS.mar;
@@ -153,17 +222,31 @@
       if (d < 0.5) return;
       const nx = -dy / d, ny = dx / d;
       g.lineCap = "round";
-      for (const k of [-1, 0, 1]) {
-        const o = k * 14;
+      const ks = this.surcos === 1 ? [0] : this.surcos === 5 ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
+      for (const k of ks) {
+        const o = k * (this.surcos === 5 ? 11 : 14);
         g.beginPath(); g.moveTo(a.x + nx * o, a.y + ny * o); g.lineTo(b.x + nx * o, b.y + ny * o);
         g.strokeStyle = "rgba(60,45,20,0.20)"; g.lineWidth = 6; g.stroke();
         g.beginPath(); g.moveTo(a.x + nx * o + 2, a.y + ny * o + 2); g.lineTo(b.x + nx * o + 2, b.y + ny * o + 2);
         g.strokeStyle = "rgba(255,255,255,0.45)"; g.lineWidth = 2; g.stroke();
       }
     },
-    abajo(x, y) { this.ultimo = { x, y }; this.tUlt = performance.now(); this.vel = 0; },
+    piedra(x, y) {                                   // un toque corto deja una piedra con anillos en la arena
+      for (let i = 3; i >= 1; i--) {
+        g.beginPath(); g.ellipse(x, y, 16 + i * 11, 12 + i * 8, 0, 0, 6.283);
+        g.strokeStyle = "rgba(60,45,20,0.18)"; g.lineWidth = 4; g.stroke();
+        g.strokeStyle = "rgba(255,255,255,0.4)"; g.lineWidth = 1.5; g.stroke();
+      }
+      const gr = g.createRadialGradient(x - 5, y - 6, 2, x, y, 20);
+      gr.addColorStop(0, "#9a9aa4"); gr.addColorStop(1, "#55555f");
+      g.beginPath(); g.ellipse(x, y, 18, 13, 0.3, 0, 6.283);
+      g.fillStyle = gr; g.fill();
+      S.gota(0.4);
+    },
+    abajo(x, y) { this.ultimo = { x, y }; this.tUlt = performance.now(); this.vel = 0; this.toqueIni = { x, y, t: performance.now(), lejos: false }; },
     mover(x, y, presionado) {
       if (!presionado || !this.ultimo) return;
+      if (this.toqueIni && Math.hypot(x - this.toqueIni.x, y - this.toqueIni.y) > 10) this.toqueIni.lejos = true;
       const p = { x, y }, ahora = performance.now();
       const dt = Math.max(8, ahora - this.tUlt);
       this.vel += (Math.hypot(x - this.ultimo.x, y - this.ultimo.y) / dt * 1000 - this.vel) * 0.4;  // px/s suavizado
@@ -172,16 +255,20 @@
       this.ultimo = p;
       S.arenaMover(this.vel);
     },
-    soltar() { this.ultimo = null; S.arenaDetener(); },
+    soltar() {
+      const t = this.toqueIni; this.toqueIni = null;
+      if (t && !t.lejos && performance.now() - t.t < 300) this.piedra(t.x, t.y);
+      this.ultimo = null; S.arenaDetener();
+    },
     alAccion() { this.alisando = 40; S.alisar(); },
   };
 
   // ================= ESTRELLAS =================
   const estrellas = {
-    fondo: [], puntos: [], lineas: [], previo: null, t: 0, alfaGlobal: 1, cambiando: 0,
+    fondo: [], puntos: [], lineas: [], fugaz: null, proxFugaz: 6, chispas: [], previo: null, t: 0, alfaGlobal: 1, cambiando: 0,
     accion: "Otro cielo",
     iniciar() {
-      this.t = 0; this.previo = null; this.lineas = []; this.cambiando = 0; this.alfaGlobal = 1;
+      this.t = 0; this.previo = null; this.lineas = []; this.fugaz = null; this.proxFugaz = rnd(5, 9); this.chispas = []; this.cambiando = 0; this.alfaGlobal = 1;
       this.fondo = Array.from({ length: 70 }, () => ({ x: rnd(0, w), y: rnd(0, h), r: rnd(0.6, 1.6), f: rnd(0, 6.28) }));
       const cols = 3, filas = 4, n = [];
       const mx = 50, mt = 110, mb = 90;
@@ -202,6 +289,26 @@
         if (this.cambiando <= 0) this.iniciar();
       }
       g.globalAlpha = this.alfaGlobal;
+      // estrella fugaz de vez en cuando
+      this.proxFugaz -= dt;
+      if (this.proxFugaz <= 0 && !this.fugaz) {
+        this.fugaz = { x: rnd(w * 0.3, w), y: rnd(0, h * 0.4), t: 0 }; this.proxFugaz = rnd(9, 16);
+      }
+      if (this.fugaz) {
+        const f = this.fugaz; f.t += dt;
+        const k = f.t / 1.6, x = f.x - k * 180, y = f.y + k * 90;
+        const gr = g.createLinearGradient(x, y, x + 70, y - 35);
+        gr.addColorStop(0, `rgba(255,255,255,${0.8 * (1 - k)})`); gr.addColorStop(1, "rgba(255,255,255,0)");
+        g.strokeStyle = gr; g.lineWidth = 2; g.lineCap = "round";
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + 70, y - 35); g.stroke();
+        if (k >= 1) this.fugaz = null;
+      }
+      this.chispas = this.chispas.filter((c) => (c.t += dt) < 1.2);
+      for (const c of this.chispas) {
+        const k = c.t / 1.2, rad = 6 + k * 26;
+        g.strokeStyle = `rgba(255,255,255,${0.7 * (1 - k)})`; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(c.x - rad, c.y); g.lineTo(c.x + rad, c.y); g.moveTo(c.x, c.y - rad); g.lineTo(c.x, c.y + rad); g.stroke();
+      }
       for (const s of this.fondo) {
         g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283);
         g.fillStyle = `rgba(255,255,255,${0.35 + 0.3 * Math.sin(this.t * 1.2 + s.f)})`; g.fill();
@@ -231,7 +338,11 @@
         const dd = Math.hypot(p.x - x, p.y - y);
         if (!p.on && dd < d) { d = dd; mejor = p; }
       }
-      if (!mejor) return;
+      if (!mejor) {                                   // tocar el cielo vacío: destello suave
+        this.chispas.push({ x, y, t: 0 });
+        S.estrella(Math.floor(Math.random() * 5));
+        return;
+      }
       mejor.on = true;
       if (this.previo) this.lineas.push({ p: this.previo, q: mejor, a: 0 });
       this.previo = mejor;
@@ -266,10 +377,11 @@
     actual.iniciar();
     botonAccion.hidden = !actual.accion;
     botonAccion.textContent = actual.accion || "";
-    fraseEl.textContent = C.siguienteFrase();
-    fraseEl.classList.remove("oculta");
+    botonAccion2.hidden = !actual.accion2;
+    botonAccion2.textContent = actual.accion2 || "";
+    C.ponerFrase(fraseEl, nombre);
     clearInterval(fraseTimer);
-    fraseTimer = setInterval(() => C.cambiarFrase(fraseEl), 25000);
+    fraseTimer = setInterval(() => C.cambiarFrase(fraseEl, nombre), 15000);
     ultimo = performance.now();
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(bucle);
@@ -281,6 +393,7 @@
     document.body.classList.remove("en-juego");
     actual = null;
     document.body.classList.remove("arena-activa");
+    C.frasesInicio();
     C.mostrar("pantalla-inicio");
   }
 
@@ -301,6 +414,11 @@
     b.addEventListener("click", () => abrir(b.dataset.juego)));
   $("#btn-juego-volver").addEventListener("click", cerrar);
   botonAccion.addEventListener("click", () => actual && actual.alAccion && actual.alAccion());
+  botonAccion2.addEventListener("click", () => {
+    if (!actual || !actual.alAccion2) return;
+    actual.alAccion2();
+    botonAccion2.textContent = actual.accion2;
+  });
   window.addEventListener("resize", () => { if (actual) ajustar(); });
   document.addEventListener("visibilitychange", () => {
     if (!actual) return;
