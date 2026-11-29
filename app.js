@@ -79,13 +79,18 @@
     const colores = { mar: "#0f3b4a", bosque: "#14301f", noche: "#0b1030" };
     $('meta[name="theme-color"]').setAttribute("content", colores[nombre]);
     if (persistir) guardar("ambiente", nombre);
-    if (sonidoActivo) iniciarSonido(nombre);
+    aplicarSonido();
   }
 
   // ---------- Sonido (generado, sin archivos) ----------
-  let ctx = null, nodos = [], sonidoActivo = false;
-  let ambienteGan = null, ducking = false;   // volumen general del ambiente (se baja en los juegos)
+  let ctx = null, sonidoActivo = false;
+  let ducking = false;                       // el ambiente baja en los juegos
   const DUCK = 0.35;
+  const AMB = () => window.CALMA.ambienteSonoro;
+  // Tipos de sonido: "ambiente" usa el perfil del ambiente elegido; los demás son ruidos
+  const TIPOS = [["ambiente", "Del ambiente"], ["blanco", "Ruido blanco"], ["rosa", "Ruido rosa"],
+                 ["marron", "Ruido marrón"], ["lluvia", "Lluvia suave"]];
+  let tipoSonido = (TIPOS.find((t) => t[0] === leer("tipoSonido")) || TIPOS[0])[0];
   // Sonido de los juegos: encendido por defecto, se puede apagar desde cada juego
   let sfxActivo = leer("sfx") !== "0";
   const escuchas = [];
@@ -96,9 +101,6 @@
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       ctx = new AC();
-      ambienteGan = ctx.createGain();
-      ambienteGan.gain.value = ducking ? DUCK : 1;
-      ambienteGan.connect(ctx.destination);
     }
     if (ctx.state !== "running") { try { ctx.resume(); } catch (_) {} }
     return ctx;
@@ -106,8 +108,7 @@
 
   let ambienteCallado = false;               // el juego pone su propio ambiente y calla el general
   function aplicarAmbienteGan(tc = 0.4) {
-    if (ctx && ambienteGan)
-      ambienteGan.gain.setTargetAtTime(ambienteCallado ? 0 : ducking ? DUCK : 1, ctx.currentTime, tc);
+    AMB().setDuck(ambienteCallado ? 0 : ducking ? DUCK : 1, tc);
   }
   function duck(si) { ducking = !!si; aplicarAmbienteGan(); }
   function silenciarAmbiente(si) { ambienteCallado = !!si; aplicarAmbienteGan(0.6); }
@@ -148,56 +149,11 @@
     escuchas.forEach((f) => f(sfxActivo));
   }
 
-  function bufferRuido(ctx) {
-    const largo = ctx.sampleRate * 4;
-    const buf = ctx.createBuffer(1, largo, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    let ultimo = 0;
-    for (let i = 0; i < largo; i++) {           // ruido marrón: suave y grave
-      const b = Math.random() * 2 - 1;
-      ultimo = (ultimo + 0.02 * b) / 1.02;
-      d[i] = ultimo * 3.5;
-    }
-    return buf;
-  }
-
-  function detenerNodos() {
-    nodos.forEach((n) => { try { n.stop ? n.stop() : n.disconnect(); } catch (_) {} });
-    nodos = [];
-  }
-
-  function iniciarSonido(ambiente) {
+  // Enciende/cambia el sonido según el tipo y el ambiente (o lo apaga)
+  function aplicarSonido() {
+    if (!sonidoActivo) return;
     if (!asegurarCtx()) return;
-    detenerNodos();
-
-    const perfiles = {
-      mar:    { tipo: "lowpass",  freq: 600,  q: 0.7, vol: 0.5,  lfo: 0.1 },
-      bosque: { tipo: "bandpass", freq: 900,  q: 0.4, vol: 0.28, lfo: 0.05 },
-      noche:  { tipo: "lowpass",  freq: 220,  q: 0.5, vol: 0.45, lfo: 0.03 },
-    };
-    const p = perfiles[ambiente] || perfiles.mar;
-
-    const fuente = ctx.createBufferSource();
-    fuente.buffer = bufferRuido(ctx);
-    fuente.loop = true;
-
-    const filtro = ctx.createBiquadFilter();
-    filtro.type = p.tipo; filtro.frequency.value = p.freq; filtro.Q.value = p.q;
-
-    const ganancia = ctx.createGain();
-    ganancia.gain.value = 0;
-    ganancia.gain.linearRampToValueAtTime(p.vol, ctx.currentTime + 2);
-
-    // oscilación lenta, como olas o brisa
-    const lfo = ctx.createOscillator();
-    const lfoGanancia = ctx.createGain();
-    lfo.frequency.value = p.lfo;
-    lfoGanancia.gain.value = p.vol * 0.45;
-    lfo.connect(lfoGanancia).connect(ganancia.gain);
-
-    fuente.connect(filtro).connect(ganancia).connect(ambienteGan);
-    fuente.start(); lfo.start();
-    nodos = [fuente, lfo, ganancia];
+    AMB().start(tipoSonido === "ambiente" ? document.body.dataset.ambiente : tipoSonido);
   }
 
   function alternarSonido() {
@@ -206,8 +162,18 @@
     btn.setAttribute("aria-pressed", String(sonidoActivo));
     btn.textContent = sonidoActivo ? "Sonido: encendido" : "Sonido: apagado";
     llaveSilencio(sonidoActivo);
-    if (sonidoActivo) iniciarSonido(document.body.dataset.ambiente);
-    else detenerNodos();
+    if (sonidoActivo) { aplicarAmbienteGan(0.01); aplicarSonido(); }
+    else AMB().stop();
+  }
+
+  function pintarTipo() {
+    $("#btn-tipo").textContent = "Tipo: " + TIPOS.find((t) => t[0] === tipoSonido)[1];
+  }
+  function rotarTipo() {
+    tipoSonido = TIPOS[(TIPOS.findIndex((t) => t[0] === tipoSonido) + 1) % TIPOS.length][0];
+    guardar("tipoSonido", tipoSonido);
+    pintarTipo();
+    aplicarSonido();
   }
 
   // ---------- Pantallas ----------
@@ -233,7 +199,7 @@
   }
 
   // Lo que necesitan los juegos
-  window.CALMA = {
+  Object.assign(window.CALMA || (window.CALMA = {}), {
     mostrar, pop, cambiarFrase, ponerFrase, siguienteFrase, duck, silenciarAmbiente,
     frasesInicio: () => ponerFrase(fraseInicio, "inicio"),
     contexto: () => ctx,
@@ -245,7 +211,7 @@
     alCambiarSfx: (f) => escuchas.push(f),
     ambiente: () => document.body.dataset.ambiente,
     color: (v) => getComputedStyle(document.body).getPropertyValue(v).trim(),
-  };
+  });
 
   // ---------- Respiración 4-6 ----------
   const resp = $(".respiracion");
@@ -341,6 +307,8 @@
   $("#hoja-cerrar").addEventListener("click", cerrarHoja);
   hoja.addEventListener("click", (e) => { if (e.target === hoja) cerrarHoja(); });
   $("#btn-sonido").addEventListener("click", alternarSonido);
+  $("#btn-tipo").addEventListener("click", rotarTipo);
+  pintarTipo();
   $("#btn-sonido-juego").addEventListener("click", alternarSfx);
   pintarSfx();
   $$(".ambientes .chip").forEach((c) =>
