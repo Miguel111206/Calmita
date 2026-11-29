@@ -104,10 +104,13 @@
     return ctx;
   }
 
-  function duck(si) {
-    ducking = !!si;
-    if (ctx && ambienteGan) ambienteGan.gain.setTargetAtTime(ducking ? DUCK : 1, ctx.currentTime, 0.4);
+  let ambienteCallado = false;               // el juego pone su propio ambiente y calla el general
+  function aplicarAmbienteGan(tc = 0.4) {
+    if (ctx && ambienteGan)
+      ambienteGan.gain.setTargetAtTime(ambienteCallado ? 0 : ducking ? DUCK : 1, ctx.currentTime, tc);
   }
+  function duck(si) { ducking = !!si; aplicarAmbienteGan(); }
+  function silenciarAmbiente(si) { ambienteCallado = !!si; aplicarAmbienteGan(0.6); }
 
   // En iPhone el interruptor de silencio puede callar Web Audio; reproducir un <audio>
   // silencioso en bucle (generado aquí, sin archivo) lo mantiene sonando.
@@ -231,7 +234,7 @@
 
   // Lo que necesitan los juegos
   window.CALMA = {
-    mostrar, pop, cambiarFrase, ponerFrase, siguienteFrase, duck,
+    mostrar, pop, cambiarFrase, ponerFrase, siguienteFrase, duck, silenciarAmbiente,
     frasesInicio: () => ponerFrase(fraseInicio, "inicio"),
     contexto: () => ctx,
     sfxActivo: () => sfxActivo,

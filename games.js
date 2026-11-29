@@ -115,11 +115,14 @@
         x: rnd(0, w), y: rnd(0, h), a: rnd(0, 6.28), v: rnd(14, 30), f: rnd(0, 6.28),
       }));
     },
-    ondaEn(x, y, auto) { this.ondas.push({ x, y, t: 0 }); S.gota(auto ? 0.5 : 1); },
+    ondaEn(x, y, auto, vel) {
+      this.ondas.push({ x, y, t: 0 });
+      if (vel !== undefined) S.chapoteo(vel); else S.gota(auto ? 0.5 : 1);
+    },
     cuadro(dt) {
       this.t += dt;
       this.auto -= dt;
-      if (this.auto <= 0) { this.ondaEn(rnd(40, w - 40), rnd(120, h - 120), true); this.auto = rnd(4, 7); }
+      if (this.auto <= 0) { this.ondaEn(rnd(40, w - 40), rnd(120, h - 120), true); this.auto = rnd(4, 9); }
 
       this.ondas = this.ondas.filter((o) => (o.t += dt) < 4);
       for (const o of this.ondas) {
@@ -192,10 +195,16 @@
     },
     abajo(x, y) { this.ondaEn(x, y); this.foco = { x, y }; this.focoT = 4; this.ultimaOnda = performance.now(); },
     mover(x, y, presionado) {
+      const ahora = performance.now();
+      const p = this.prev; this.prev = { x, y, t: ahora };
       if (!presionado) return;
       this.foco = { x, y }; this.focoT = 4;
-      if (performance.now() - this.ultimaOnda > 260) { this.ondaEn(x, y); this.ultimaOnda = performance.now(); }
+      if (ahora - this.ultimaOnda > 260) {
+        const vel = p ? Math.hypot(x - p.x, y - p.y) / Math.max(0.016, (ahora - p.t) / 1000) : 0;
+        this.ondaEn(x, y, false, vel); this.ultimaOnda = ahora;
+      }
     },
+    soltar() { this.prev = null; },
   };
 
   // ================= ARENA ZEN =================
@@ -368,6 +377,7 @@
     S.detener();                      // al cambiar de juego: nada del anterior queda sonando
     C.preparar();                     // dentro del toque: crea/reanuda el audio (iOS)
     C.duck(true);                     // el ambiente baja un poco para oír el juego
+    S.ambienteEstanque(nombre === "estanque");   // ambiente propio del estanque (sustituye al general)
     document.body.classList.add("en-juego");
     C.mostrar("pantalla-juego");
     document.body.classList.toggle("arena-activa", nombre === "arena");
@@ -389,7 +399,7 @@
 
   function cerrar() {
     cancelAnimationFrame(raf); clearInterval(fraseTimer);
-    S.detener(); C.duck(false); C.liberar();
+    S.ambienteEstanque(false); S.detener(); C.duck(false); C.liberar();
     document.body.classList.remove("en-juego");
     actual = null;
     document.body.classList.remove("arena-activa");

@@ -32,7 +32,15 @@
       rev.buffer = ir;
       const revGan = ctx.createGain(); revGan.gain.value = 0.55;
       rev.connect(revGan).connect(master);
-      cadena = { master, rev };
+      // eco muy corto y suave (delay con poca realimentación)
+      const eco = ctx.createGain();
+      const del = ctx.createDelay(0.5); del.delayTime.value = 0.09;
+      const fb = ctx.createGain(); fb.gain.value = 0.28;
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2200;
+      const ecoGan = ctx.createGain(); ecoGan.gain.value = 0.35;
+      eco.connect(del).connect(lp); lp.connect(fb).connect(del);
+      lp.connect(ecoGan).connect(master);
+      cadena = { master, rev, eco };
     }
     return ctx;
   }
@@ -80,6 +88,12 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   }
 
+  function enviarAEco(desde, cantidad) {
+    const s = ctx.createGain(); s.gain.value = cantidad;
+    desde.connect(s).connect(cadena.eco);
+    return s;
+  }
+
   function enviarARev(desde, cantidad) {
     const s = ctx.createGain(); s.gain.value = cantidad;
     desde.connect(s).connect(cadena.rev);
@@ -112,24 +126,135 @@
     registrar([o, r], [o, go, r, fl, gr, out], out);
   }
 
-  // ---- Estanque: gota "plink" con eco suave ----
+  // ---- Estanque: agua (gota con burbujas + salpicadura, chapoteo y ambiente propio) ----
+  // Burbuja de agua: seno con barrido ascendente y caída rápida.
+  function burbujaAgua(out, nodos, fuentes, t, f0, f1, subida, pico, caida) {
+    const o = ctx.createOscillator(); o.type = "sine";
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + subida);
+    const go = ctx.createGain(); env(go, t, pico, 0.003, caida);
+    o.connect(go).connect(out);
+    o.start(t); o.stop(t + caida + 0.05);
+    fuentes.push(o); nodos.push(o, go, enviarARev(go, 0.25));
+    nodos.push(enviarAEco(go, 0.5));
+  }
+
+  // Ráfaga de ruido con pasa-banda que baja de frecuencia.
+  function rafagaRuido(out, nodos, fuentes, t, fa, fb, dur, pico) {
+    const r = ctx.createBufferSource(); r.buffer = bufferRuido();
+    const fl = ctx.createBiquadFilter(); fl.type = "bandpass"; fl.Q.value = 0.9;
+    fl.frequency.setValueAtTime(fa, t);
+    fl.frequency.exponentialRampToValueAtTime(fb, t + dur);
+    const gr = ctx.createGain(); env(gr, t, pico, 0.02, dur);
+    r.connect(fl).connect(gr).connect(out);
+    r.start(t, rnd(0, 0.5)); r.stop(t + dur + 0.03);
+    fuentes.push(r); nodos.push(r, fl, gr, enviarAEco(gr, 0.4));
+  }
+
   let tGota = 0;
   function gota(intensidad = 1) {
     if (!preparar()) return;
     const t = ctx.currentTime;
     if (t - tGota < 0.12) return; tGota = t;          // mismo tope que las ondas: no satura
-    const f = rnd(520, 780);
+    const vol = intensidad * rnd(0.75, 1.1);
     const out = ctx.createGain(); out.gain.value = 1; out.connect(cadena.master);
+    const nodos = [out], fuentes = [];
 
-    const o = ctx.createOscillator(); o.type = "sine";
-    o.frequency.setValueAtTime(f * 1.6, t);
-    o.frequency.exponentialRampToValueAtTime(f, t + 0.09);
-    const go = ctx.createGain(); env(go, t, 0.09 * intensidad, 0.004, rnd(0.3, 0.5));
-    o.connect(go).connect(out);
-    const send = enviarARev(go, 0.7);
+    // burbuja principal
+    burbujaAgua(out, nodos, fuentes, t, rnd(350, 600), rnd(900, 1500), rnd(0.03, 0.07), 0.09 * vol, rnd(0.12, 0.2));
+    // 1 o 2 burbujas secundarias, más agudas y pequeñas
+    const n = Math.random() < 0.5 ? 1 : 2;
+    for (let i = 0; i < n; i++) {
+      const f0 = rnd(700, 1200);
+      burbujaAgua(out, nodos, fuentes, t + rnd(0.04, 0.18), f0, f0 * rnd(1.4, 1.9), rnd(0.02, 0.04), 0.035 * vol, rnd(0.07, 0.12));
+    }
+    // salpicadura muy suave
+    rafagaRuido(out, nodos, fuentes, t, rnd(2200, 2800), rnd(500, 700), rnd(0.15, 0.25), 0.03 * vol);
 
-    o.start(t); o.stop(t + 0.55);
-    registrar([o], [o, go, send, out], out);
+    registrar(fuentes, nodos, out);
+  }
+
+  // Chapoteo al arrastrar: ruido suave cuyo volumen sube un poco con la velocidad (tope bajo).
+  let tChap = 0;
+  function chapoteo(vel = 0) {                        // vel en px/s
+    if (!preparar()) return;
+    const t = ctx.currentTime;
+    if (t - tChap < 0.12) return; tChap = t;
+    const k = Math.min(1, vel / 1200);
+    const vol = (0.012 + k * 0.03) * rnd(0.8, 1.15);  // tope ~0.045
+    const out = ctx.createGain(); out.gain.value = 1; out.connect(cadena.master);
+    const nodos = [out], fuentes = [];
+    rafagaRuido(out, nodos, fuentes, t, rnd(1200, 1800) + k * 600, rnd(450, 650), rnd(0.18, 0.3), vol);
+    const f0 = rnd(300, 480);
+    burbujaAgua(out, nodos, fuentes, t + rnd(0, 0.05), f0, f0 * rnd(1.8, 2.5), 0.05, vol * 0.8, rnd(0.1, 0.16));
+    registrar(fuentes, nodos, out);
+  }
+
+  // Ambiente del estanque: agua quieta (ruido marrón + pasa-bajos con oscilaciones lentas e irregulares).
+  let amb = null, ambDeseado = false, brown = null;
+  function bufferMarron() {
+    if (!brown || brown.sampleRate !== ctx.sampleRate) {
+      const largo = ctx.sampleRate * 6;
+      brown = ctx.createBuffer(1, largo, ctx.sampleRate);
+      const d = brown.getChannelData(0);
+      let u = 0;
+      for (let i = 0; i < largo; i++) { u = (u + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = u * 3.5; }
+      const fade = 2000;                                // empalme suave del bucle
+      for (let i = 0; i < fade; i++) { const a = i / fade; d[largo - fade + i] = d[largo - fade + i] * (1 - a) + d[i] * a; }
+    }
+    return brown;
+  }
+
+  function ambienteEstanque(on) {
+    ambDeseado = !!on;
+    if (!on) { pararAmb(1.4); C.silenciarAmbiente(false); return; }
+    arrancarAmb();
+  }
+
+  function arrancarAmb() {
+    if (amb || !ambDeseado || !preparar()) return;
+    const t = ctx.currentTime;
+    const out = ctx.createGain(); out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(1, t + 1.8);
+    out.connect(cadena.master);
+
+    const r = ctx.createBufferSource(); r.buffer = bufferMarron(); r.loop = true;
+    r.loopStart = 0; r.loopEnd = r.buffer.duration;
+    const fl = ctx.createBiquadFilter(); fl.type = "lowpass"; fl.frequency.value = 650; fl.Q.value = 0.6;
+    const gan = ctx.createGain(); gan.gain.value = 0.16;
+    r.connect(fl).connect(gan).connect(out);
+
+    // dos osciladores lentos de ritmo distinto => variación poco regular
+    const lfos = [], nodos = [out, r, fl, gan];
+    const lfo = (hz, prof, destino) => {
+      const o = ctx.createOscillator(); o.frequency.value = hz;
+      const p = ctx.createGain(); p.gain.value = prof;
+      o.connect(p).connect(destino); o.start(t);
+      lfos.push(o); nodos.push(o, p);
+    };
+    lfo(rnd(0.1, 0.17), 0.05, gan.gain);  lfo(rnd(0.27, 0.4), 0.03, gan.gain);
+    lfo(rnd(0.12, 0.2), 170, fl.frequency); lfo(rnd(0.3, 0.4), 90, fl.frequency);
+
+    r.start(t, rnd(0, 3));
+    amb = { out, fuentes: [r, ...lfos], nodos };
+    C.silenciarAmbiente(true);                           // sustituye al ambiente general
+  }
+
+  function pararAmb(fade = 0.05) {
+    const a = amb; amb = null;
+    if (!a || !ctx) return;
+    const t = ctx.currentTime;
+    try {
+      a.out.gain.cancelScheduledValues(t);
+      a.out.gain.setValueAtTime(a.out.gain.value, t);
+      a.out.gain.linearRampToValueAtTime(0, t + fade);
+    } catch (_) {}
+    let vivas = a.fuentes.length;
+    a.fuentes.forEach((f) => {
+      f.onended = () => { if (--vivas === 0) a.nodos.forEach((n) => { try { n.disconnect(); } catch (_) {} }); };
+      try { f.stop(t + fade + 0.02); } catch (_) {}
+    });
+    C.silenciarAmbiente(false);
   }
 
   // ---- Arena: ruido filtrado continuo según la velocidad del dedo ----
@@ -213,11 +338,14 @@
   function detener() {
     clearTimeout(arenaTimer); arenaVoz = null;
     if (!ctx) return;
+    pararAmb(0.05);                                  // el ambiente del estanque se reanuda si sigue deseado
     voces.slice().forEach((v) => callar(v, 0.05));
   }
 
-  C.alCambiarSfx((on) => { if (!on) detener(); });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) detener(); });
+  C.alCambiarSfx((on) => { if (!on) detener(); else arrancarAmb(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) detener(); else if (ambDeseado) arrancarAmb();
+  });
 
-  C.sfx = { burbuja, gota, arenaMover, arenaDetener, alisar, estrella, cielo, detener };
+  C.sfx = { burbuja, gota, chapoteo, ambienteEstanque, _estado: () => ({ amb: !!amb, voces: voces.length }), arenaMover, arenaDetener, alisar, estrella, cielo, detener };
 })();
