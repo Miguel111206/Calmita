@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Un momento de calma</title>
+  <meta name="theme-color" content="#0f3b4a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Calma">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-ambiente="mar">
+  <div class="fondo" aria-hidden="true"></div>
+
+  <main>
+    <!-- INICIO -->
+    <section id="pantalla-inicio" class="pantalla activa">
+      <h1>Un momento de calma</h1>
+      <p class="sub">Aquí no hay nada que hacer bien o mal.<br>Úsalo cuando quieras.</p>
+
+      <div class="acciones">
+        <button class="btn principal" id="btn-respirar">Respirar</button>
+
+        <p class="grupo">Para distraerme un rato</p>
+        <div class="juegos">
+          <button class="btn suave" data-juego="burbujas">Burbujas</button>
+          <button class="btn suave" data-juego="estanque">Estanque</button>
+          <button class="btn suave" data-juego="arena">Arena</button>
+          <button class="btn suave" data-juego="estrellas">Estrellas</button>
+        </div>
+
+        <button class="btn suave" id="btn-avisar">Avisarle a Miguel</button>
+      </div>
+
+      <p class="frase" id="frase-inicio" aria-live="polite"></p>
+
+      <div class="ajustes">
+        <div class="ambientes" role="radiogroup" aria-label="Ambiente">
+          <button class="chip" role="radio" data-ambiente="mar" aria-checked="true">Mar</button>
+          <button class="chip" role="radio" data-ambiente="bosque" aria-checked="false">Bosque</button>
+          <button class="chip" role="radio" data-ambiente="noche" aria-checked="false">Noche</button>
+        </div>
+        <button class="chip sonido" id="btn-sonido" aria-pressed="false">Sonido: apagado</button>
+      </div>
+    </section>
+
+    <!-- RESPIRACIÓN -->
+    <section id="pantalla-respirar" class="pantalla">
+      <button class="volver" id="btn-volver" aria-label="Volver">‹ Volver</button>
+
+      <div class="respiracion">
+        <div class="halo" aria-hidden="true"></div>
+        <div class="circulo" id="circulo" aria-hidden="true"></div>
+        <p class="fase" id="fase" aria-live="polite">Inhala</p>
+      </div>
+
+      <p class="frase" id="frase-respirar" aria-live="polite"></p>
+      <p class="nota">Puedes parar cuando quieras.</p>
+    </section>
+
+    <!-- MINIJUEGOS -->
+    <section id="pantalla-juego" class="pantalla">
+      <canvas id="lienzo"></canvas>
+      <button class="volver fijo" id="btn-juego-volver" aria-label="Volver">‹ Volver</button>
+      <button class="chip accion-juego" id="btn-juego-accion" hidden></button>
+      <p class="frase frase-juego" id="frase-juego" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <!-- AVISO -->
+  <div id="hoja" class="hoja" hidden>
+    <div class="hoja-contenido" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo">
+      <h2 id="hoja-titulo">Avisarle a Miguel</h2>
+      <p class="sub" id="hoja-texto">Esto le envía un aviso a Miguel. No tienes que escribir nada.</p>
+
+      <div class="opciones" id="hoja-opciones">
+        <button class="btn suave" data-tipo="mal">Estoy mal, pero no quiero hablar</button>
+        <button class="btn suave" data-tipo="compania">Necesito compañía</button>
+        <button class="btn suave" data-tipo="mejor">Ya estoy mejor</button>
+      </div>
+
+      <p class="estado" id="hoja-estado" aria-live="polite"></p>
+      <button class="btn texto" id="hoja-cerrar">Cerrar</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script src="games.js"></script>
+</body>
+</html>
