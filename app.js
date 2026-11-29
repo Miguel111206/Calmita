@@ -43,6 +43,66 @@
 
   // ---------- Sonido (generado, sin archivos) ----------
   let ctx = null, nodos = [], sonidoActivo = false;
+  let ambienteGan = null, ducking = false;   // volumen general del ambiente (se baja en los juegos)
+  const DUCK = 0.35;
+  // Sonido de los juegos: encendido por defecto, se puede apagar desde cada juego
+  let sfxActivo = leer("sfx") !== "0";
+  const escuchas = [];
+
+  // Debe llamarse dentro de un gesto del usuario (iOS Safari)
+  function asegurarCtx() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+      ambienteGan = ctx.createGain();
+      ambienteGan.gain.value = ducking ? DUCK : 1;
+      ambienteGan.connect(ctx.destination);
+    }
+    if (ctx.state !== "running") { try { ctx.resume(); } catch (_) {} }
+    return ctx;
+  }
+
+  function duck(si) {
+    ducking = !!si;
+    if (ctx && ambienteGan) ambienteGan.gain.setTargetAtTime(ducking ? DUCK : 1, ctx.currentTime, 0.4);
+  }
+
+  // En iPhone el interruptor de silencio puede callar Web Audio; reproducir un <audio>
+  // silencioso en bucle (generado aquí, sin archivo) lo mantiene sonando.
+  let silencio = null;
+  function llaveSilencio(on) {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+      if (on) {
+        if (!silencio) {
+          const n = 8000, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+          const t = (o, x) => [...x].forEach((c, i) => { b[o + i] = c.charCodeAt(0); });
+          t(0, "RIFF"); v.setUint32(4, 36 + n, true); t(8, "WAVEfmt ");
+          v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+          v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
+          v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+          t(36, "data"); v.setUint32(40, n, true); b.fill(128, 44);   // 8 bits: 128 = silencio
+          silencio = new Audio(URL.createObjectURL(new Blob([b], { type: "audio/wav" })));
+          silencio.loop = true; silencio.setAttribute("playsinline", "");
+        }
+        const pr = silencio.play(); if (pr && pr.catch) pr.catch(() => {});
+      } else if (silencio) silencio.pause();
+    } catch (_) {}
+  }
+
+  function pintarSfx() {
+    const b = $("#btn-sonido-juego");
+    b.setAttribute("aria-pressed", String(sfxActivo));
+    b.textContent = sfxActivo ? "Sonido: encendido" : "Sonido: apagado";
+  }
+  function alternarSfx() {
+    sfxActivo = !sfxActivo;
+    guardar("sfx", sfxActivo ? "1" : "0");
+    pintarSfx();
+    if (sfxActivo) asegurarCtx();
+    escuchas.forEach((f) => f(sfxActivo));
+  }
 
   function bufferRuido(ctx) {
     const largo = ctx.sampleRate * 4;
@@ -63,8 +123,7 @@
   }
 
   function iniciarSonido(ambiente) {
-    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === "suspended") ctx.resume();
+    if (!asegurarCtx()) return;
     detenerNodos();
 
     const perfiles = {
@@ -92,7 +151,7 @@
     lfoGanancia.gain.value = p.vol * 0.45;
     lfo.connect(lfoGanancia).connect(ganancia.gain);
 
-    fuente.connect(filtro).connect(ganancia).connect(ctx.destination);
+    fuente.connect(filtro).connect(ganancia).connect(ambienteGan);
     fuente.start(); lfo.start();
     nodos = [fuente, lfo, ganancia];
   }
@@ -102,6 +161,7 @@
     const btn = $("#btn-sonido");
     btn.setAttribute("aria-pressed", String(sonidoActivo));
     btn.textContent = sonidoActivo ? "Sonido: encendido" : "Sonido: apagado";
+    llaveSilencio(sonidoActivo);
     if (sonidoActivo) iniciarSonido(document.body.dataset.ambiente);
     else detenerNodos();
   }
@@ -130,7 +190,14 @@
 
   // Lo que necesitan los juegos
   window.CALMA = {
-    mostrar, pop, cambiarFrase, siguienteFrase,
+    mostrar, pop, cambiarFrase, siguienteFrase, duck,
+    contexto: () => ctx,
+    sfxActivo: () => sfxActivo,
+    // Al abrir un juego (dentro del toque): crea/reanuda el audio compartido
+    preparar: () => { llaveSilencio(true); return asegurarCtx(); },
+    liberar: () => { if (!sonidoActivo) llaveSilencio(false); },
+    reanudar: () => { if (sfxActivo || sonidoActivo) asegurarCtx(); },
+    alCambiarSfx: (f) => escuchas.push(f),
     ambiente: () => document.body.dataset.ambiente,
     color: (v) => getComputedStyle(document.body).getPropertyValue(v).trim(),
   };
@@ -175,20 +242,31 @@
   const estado = $("#hoja-estado");
   const ESPERA_MS = 2 * 60 * 1000;
 
+  const botonesAviso = $$("#hoja-opciones .btn");
+  const enMemoria = {};          // respaldo si localStorage no está disponible
+  let enviando = false;
+
+  const ultimoEnvio = (tipo) => Math.max(Number(leer("aviso_" + tipo) || 0), enMemoria[tipo] || 0);
+  const reciente = (tipo) => Date.now() - ultimoEnvio(tipo) < ESPERA_MS;
+  const marcarEnviados = () =>
+    botonesAviso.forEach((b) => b.classList.toggle("enviado", reciente(b.dataset.tipo)));
+
   function abrirHoja() {
     estado.textContent = "";
-    $$("#hoja-opciones .btn").forEach((b) => (b.disabled = false));
+    botonesAviso.forEach((b) => (b.disabled = enviando));
+    marcarEnviados();
     hoja.hidden = false;
   }
   const cerrarHoja = () => { hoja.hidden = true; };
 
-  async function enviarAviso(tipo, boton) {
-    const ultimo = Number(leer("aviso_" + tipo) || 0);
-    if (Date.now() - ultimo < ESPERA_MS) {
+  async function enviarAviso(tipo) {
+    if (enviando) return;
+    if (reciente(tipo)) {                 // misma opción: ya le llegó
       estado.textContent = "Ya le llegó tu aviso. No tienes que hacer nada más.";
       return;
     }
-    $$("#hoja-opciones .btn").forEach((b) => (b.disabled = true));
+    enviando = true;                      // bloqueo solo mientras la petición está en curso
+    botonesAviso.forEach((b) => (b.disabled = true));
     estado.textContent = "Enviando…";
     try {
       const r = await fetch("/api/avisar", {
@@ -197,11 +275,16 @@
         body: JSON.stringify({ tipo }),
       });
       if (!r.ok) throw new Error("fallo");
-      guardar("aviso_" + tipo, String(Date.now()));
+      enMemoria[tipo] = Date.now();
+      guardar("aviso_" + tipo, String(enMemoria[tipo]));
+      marcarEnviados();
+      setTimeout(marcarEnviados, ESPERA_MS + 500);
       estado.textContent = "Listo. Le llegó el aviso. No tienes que hacer nada más.";
     } catch (_) {
       estado.textContent = "No se pudo enviar ahora. Revisa tu conexión e inténtalo de nuevo.";
-      $$("#hoja-opciones .btn").forEach((b) => (b.disabled = false));
+    } finally {
+      enviando = false;
+      botonesAviso.forEach((b) => (b.disabled = false));
     }
   }
 
@@ -212,14 +295,16 @@
   $("#hoja-cerrar").addEventListener("click", cerrarHoja);
   hoja.addEventListener("click", (e) => { if (e.target === hoja) cerrarHoja(); });
   $("#btn-sonido").addEventListener("click", alternarSonido);
+  $("#btn-sonido-juego").addEventListener("click", alternarSfx);
+  pintarSfx();
   $$(".ambientes .chip").forEach((c) =>
     c.addEventListener("click", () => setAmbiente(c.dataset.ambiente)));
-  $$("#hoja-opciones .btn").forEach((b) =>
-    b.addEventListener("click", () => enviarAviso(b.dataset.tipo, b)));
+  botonesAviso.forEach((b) =>
+    b.addEventListener("click", () => enviarAviso(b.dataset.tipo)));
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && sonidoActivo && ctx) ctx.suspend();
-    else if (!document.hidden && sonidoActivo && ctx) ctx.resume();
+    if (ctx) { if (document.hidden) ctx.suspend(); else ctx.resume(); }
+    if (silencio) { if (document.hidden) silencio.pause(); else if (sonidoActivo || document.body.classList.contains("en-juego")) silencio.play().catch(() => {}); }
   });
 
   // ---------- Inicio ----------

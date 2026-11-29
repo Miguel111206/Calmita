@@ -1,6 +1,6 @@
-const CACHE = "calma-v2";
+const CACHE = "calma-v3";
 const ARCHIVOS = [
-  "./", "index.html", "styles.css", "app.js", "games.js", "manifest.webmanifest",
+  "./", "index.html", "styles.css", "app.js", "sonidos.js", "games.js", "manifest.webmanifest",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
 ];
 

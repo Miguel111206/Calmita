@@ -19,4 +19,11 @@ Abrir el link en **Safari** → Compartir → **Añadir a pantalla de inicio**. 
 ## Notas
 
 - Las claves nunca van en el código de la página, solo en variables de entorno.
-- Si cambias archivos, sube la versión en `CACHE` dentro de `sw.js` (`calma-v2`, etc.) para que el celular los actualice.
+- Si cambias archivos, sube la versión en `CACHE` dentro de `sw.js` (`calma-v3`, etc.) para que el celular los actualice.
+
+## Sonido
+
+- Todo el sonido se genera con Web Audio (`app.js` el ambiente, `sonidos.js` los minijuegos). No hay archivos de audio.
+- El **sonido ambiente** se enciende con el botón del inicio. El **sonido de los minijuegos** viene encendido por defecto y cada juego tiene su botón "Sonido" (arriba a la derecha) para apagarlo; se recuerda la elección.
+- Mientras un juego está abierto, el ambiente baja de volumen y se restaura al salir.
+- **iPhone**: el interruptor físico de silencio puede silenciar Web Audio. Al abrir un juego o encender el ambiente se reproduce en bucle un `<audio>` silencioso generado en el momento (sin archivo) y se pide la categoría de audio "playback" (`navigator.audioSession`). Ayuda, pero Apple no lo garantiza: si no se oye nada, revisa ese interruptor y el volumen.

@@ -2,6 +2,7 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const C = window.CALMA;
+  const S = C.sfx;
   const canvas = $("#lienzo");
   const g = canvas.getContext("2d");
   const botonAccion = $("#btn-juego-accion");
@@ -68,7 +69,7 @@
             x: b.x, y: b.y, r: b.r, t: 0,
             gotas: Array.from({ length: 8 }, (_, n) => ({ dx: Math.cos(n * 0.785), dy: Math.sin(n * 0.785) })),
           });
-          C.pop(rnd(380, 720));
+          S.burbuja((62 - b.r) / 36);
         }
       }
     },
@@ -85,11 +86,11 @@
         x: rnd(0, w), y: rnd(0, h), a: rnd(0, 6.28), v: rnd(14, 30), f: rnd(0, 6.28),
       }));
     },
-    ondaEn(x, y) { this.ondas.push({ x, y, t: 0 }); C.pop(rnd(260, 420), 0.5, 0.05); },
+    ondaEn(x, y, auto) { this.ondas.push({ x, y, t: 0 }); S.gota(auto ? 0.5 : 1); },
     cuadro(dt) {
       this.t += dt;
       this.auto -= dt;
-      if (this.auto <= 0) { this.ondaEn(rnd(40, w - 40), rnd(120, h - 120)); this.auto = rnd(4, 7); }
+      if (this.auto <= 0) { this.ondaEn(rnd(40, w - 40), rnd(120, h - 120), true); this.auto = rnd(4, 7); }
 
       this.ondas = this.ondas.filter((o) => (o.t += dt) < 4);
       for (const o of this.ondas) {
@@ -134,7 +135,7 @@
   // ================= ARENA ZEN =================
   const ARENAS = { mar: "#e6dcc3", bosque: "#d4d9bd", noche: "#9a9cc0" };
   const arena = {
-    ultimo: null, alisando: 0, limpia: false,
+    ultimo: null, alisando: 0, limpia: false, tUlt: 0, vel: 0,
     accion: "Alisar",
     pintarFondo(alfa = 1) {
       g.globalAlpha = alfa;
@@ -160,19 +161,22 @@
         g.strokeStyle = "rgba(255,255,255,0.45)"; g.lineWidth = 2; g.stroke();
       }
     },
-    abajo(x, y) { this.ultimo = { x, y }; },
+    abajo(x, y) { this.ultimo = { x, y }; this.tUlt = performance.now(); this.vel = 0; },
     mover(x, y, presionado) {
       if (!presionado || !this.ultimo) return;
-      const p = { x, y };
+      const p = { x, y }, ahora = performance.now();
+      const dt = Math.max(8, ahora - this.tUlt);
+      this.vel += (Math.hypot(x - this.ultimo.x, y - this.ultimo.y) / dt * 1000 - this.vel) * 0.4;  // px/s suavizado
+      this.tUlt = ahora;
       this.surco(this.ultimo, p);
       this.ultimo = p;
+      S.arenaMover(this.vel);
     },
-    soltar() { this.ultimo = null; },
-    alAccion() { this.alisando = 40; },
+    soltar() { this.ultimo = null; S.arenaDetener(); },
+    alAccion() { this.alisando = 40; S.alisar(); },
   };
 
   // ================= ESTRELLAS =================
-  const NOTAS = [392, 440, 494, 587, 659, 784, 880];
   const estrellas = {
     fondo: [], puntos: [], lineas: [], previo: null, t: 0, alfaGlobal: 1, cambiando: 0,
     accion: "Otro cielo",
@@ -184,11 +188,10 @@
       const cw = (w - 2 * mx) / cols, ch = (h - mt - mb) / filas;
       for (let i = 0; i < cols; i++) for (let j = 0; j < filas; j++) {
         if (Math.random() < 0.3) continue;
-        n.push({ x: mx + cw * (i + rnd(0.2, 0.8)), y: mt + ch * (j + rnd(0.2, 0.8)), on: false, glow: 0, nota: 0 });
+        n.push({ x: mx + cw * (i + rnd(0.2, 0.8)), y: mt + ch * (j + rnd(0.2, 0.8)), on: false, glow: 0 });
       }
       this.puntos = n.length >= 6 ? n : n.concat(Array.from({ length: 6 - n.length }, () =>
-        ({ x: rnd(mx, w - mx), y: rnd(mt, h - mb), on: false, glow: 0, nota: 0 })));
-      this.puntos.forEach((p, i) => (p.nota = NOTAS[i % NOTAS.length]));
+        ({ x: rnd(mx, w - mx), y: rnd(mt, h - mb), on: false, glow: 0 })));
     },
     ajustar() { this.iniciar(); },
     cuadro(dt) {
@@ -232,8 +235,8 @@
       mejor.on = true;
       if (this.previo) this.lineas.push({ p: this.previo, q: mejor, a: 0 });
       this.previo = mejor;
-      C.pop(mejor.nota, 0.8, 0.07);
-      if (this.puntos.every((p) => p.on)) this.cambiando = 3.2;   // pausa tranquila y luego otro cielo
+      S.estrella(this.puntos.indexOf(mejor));
+      if (this.puntos.every((p) => p.on)) { this.cambiando = 3.2; S.cielo(); }   // pausa tranquila y luego otro cielo
     },
     mover() {},
     alAccion() { if (!this.cambiando) this.cambiando = 1.2; },
@@ -251,6 +254,10 @@
   }
 
   function abrir(nombre) {
+    S.detener();                      // al cambiar de juego: nada del anterior queda sonando
+    C.preparar();                     // dentro del toque: crea/reanuda el audio (iOS)
+    C.duck(true);                     // el ambiente baja un poco para oír el juego
+    document.body.classList.add("en-juego");
     C.mostrar("pantalla-juego");
     document.body.classList.toggle("arena-activa", nombre === "arena");
     ajustar();
@@ -270,6 +277,8 @@
 
   function cerrar() {
     cancelAnimationFrame(raf); clearInterval(fraseTimer);
+    S.detener(); C.duck(false); C.liberar();
+    document.body.classList.remove("en-juego");
     actual = null;
     document.body.classList.remove("arena-activa");
     C.mostrar("pantalla-inicio");
@@ -280,6 +289,7 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (!actual) return;
     presionado = true; canvas.setPointerCapture(e.pointerId);
+    C.reanudar();
     actual.abajo(...pos(e));
   });
   canvas.addEventListener("pointermove", (e) => { if (actual) actual.mover(...pos(e), presionado); });
@@ -294,7 +304,7 @@
   window.addEventListener("resize", () => { if (actual) ajustar(); });
   document.addEventListener("visibilitychange", () => {
     if (!actual) return;
-    if (document.hidden) cancelAnimationFrame(raf);
+    if (document.hidden) { cancelAnimationFrame(raf); if (actual.soltar) actual.soltar(); }
     else { ultimo = performance.now(); raf = requestAnimationFrame(bucle); }
   });
 
